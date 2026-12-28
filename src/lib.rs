@@ -1,15 +1,21 @@
 #![forbid(unsafe_code)]
 
-//! Fast, read-only extraction from modern SolidWorks `.SLDPRT` files.
+//! Fast, read-only extraction from modern SolidWorks `.SLDPRT` and `.SLDASM`
+//! files.
 //!
-//! The two hot paths intentionally do not build a block directory and do not
+//! The hot paths intentionally do not build a block directory and do not
 //! verify CRCs: they search for the encoded name of the requested block and
 //! inflate only that block. Use the slice-based functions when speed matters;
 //! the `*_from_path` functions are convenience wrappers around `fs::read`.
+//!
+//! [`assembly`] rebuilds the component tree of an assembly from its
+//! `swXmlContents/COMPINSTANCETREE` block, nested subassemblies included.
 
+mod assembly;
 mod benchmark;
 mod xml;
 
+pub use assembly::{assembly, assembly_from_path, assembly_with_options, Assembly, AssemblyOptions, Component};
 pub use benchmark::{benchmark_custom_properties, benchmark_png, BenchmarkResult};
 
 use flate2::{Decompress, FlushDecompress};
@@ -32,11 +38,13 @@ const MAX_INFLATED_SIZE: usize = 256 * 1024 * 1024;
 const CUSTOM_PROPERTIES_BLOCK: &str = "docProps/Config-0-Properties.xml";
 const PREVIEW_PNG_BLOCK: &str = "PreviewPNG";
 const PREVIEW_BLOCK: &str = "Preview";
+pub(crate) const COMPONENT_INSTANCE_TREE_BLOCK: &str = "swXmlContents/COMPINSTANCETREE";
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
 static CUSTOM_PROPERTIES_NAME: OnceLock<Vec<u8>> = OnceLock::new();
 static PREVIEW_PNG_NAME: OnceLock<Vec<u8>> = OnceLock::new();
 static PREVIEW_NAME: OnceLock<Vec<u8>> = OnceLock::new();
+static COMPONENT_INSTANCE_TREE_NAME: OnceLock<Vec<u8>> = OnceLock::new();
 
 /// Errors returned by the extraction functions.
 #[derive(Debug)]
@@ -47,6 +55,8 @@ pub enum Error {
     Decompression(String),
     Xml(String),
     InvalidIterations,
+    /// An assembly could not be rebuilt from its instance tree.
+    Assembly(String),
 }
 
 impl fmt::Display for Error {
@@ -58,6 +68,7 @@ impl fmt::Display for Error {
             Self::Decompression(message) => write!(f, "DEFLATE error: {message}"),
             Self::Xml(message) => write!(f, "XML error: {message}"),
             Self::InvalidIterations => write!(f, "benchmark iterations must be greater than zero"),
+            Self::Assembly(message) => write!(f, "assembly error: {message}"),
         }
     }
 }
@@ -80,7 +91,7 @@ impl From<std::io::Error> for Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone, Copy)]
-struct BlockRef<'a> {
+pub(crate) struct BlockRef<'a> {
     payload: &'a [u8],
     expanded: usize,
 }
@@ -101,9 +112,15 @@ fn preview_png_name() -> &'static [u8] {
         .as_slice()
 }
 
-fn preview_name() -> &'static [u8] {
+pub(crate) fn preview_name() -> &'static [u8] {
     PREVIEW_NAME
         .get_or_init(|| swapped(PREVIEW_BLOCK))
+        .as_slice()
+}
+
+pub(crate) fn component_instance_tree_name() -> &'static [u8] {
+    COMPONENT_INSTANCE_TREE_NAME
+        .get_or_init(|| swapped(COMPONENT_INSTANCE_TREE_BLOCK))
         .as_slice()
 }
 
@@ -114,7 +131,7 @@ fn read_usize(data: &[u8], offset: usize) -> Option<usize> {
 
 /// Find a block by its nibble-swapped name without decoding every block name.
 /// A candidate is accepted only when its 26-byte header and sizes line up.
-fn find_block<'a>(data: &'a [u8], encoded_name: &[u8]) -> Option<BlockRef<'a>> {
+pub(crate) fn find_block<'a>(data: &'a [u8], encoded_name: &[u8]) -> Option<BlockRef<'a>> {
     if encoded_name.is_empty() {
         return None;
     }
@@ -174,7 +191,7 @@ fn find_block<'a>(data: &'a [u8], encoded_name: &[u8]) -> Option<BlockRef<'a>> {
 
 /// Inflate one raw-DEFLATE block, with a zlib-wrapper fallback for robustness.
 /// The output vector is allocated once at the size declared in the header.
-fn inflate_block(block: BlockRef<'_>) -> Result<Vec<u8>> {
+pub(crate) fn inflate_block(block: BlockRef<'_>) -> Result<Vec<u8>> {
     let mut last_error = None;
     for zlib_wrapper in [false, true] {
         let mut decoder = Decompress::new(zlib_wrapper);

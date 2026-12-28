@@ -1,7 +1,7 @@
 # sw-file-direct-acces
 
 Bibliothèque Rust en lecture seule pour extraire rapidement de fichiers
-SolidWorks `.SLDPRT` modernes :
+SolidWorks `.SLDPRT` et `.SLDASM` modernes :
 
 - `custom_properties(&[u8])` : uniquement la map `document.custom_properties`
   du rapport JSON, sous la forme `BTreeMap<String, Option<String>>` ;
@@ -25,6 +25,41 @@ Pour de nombreux appels, charger le fichier une fois et réutiliser le buffer :
 let data = std::fs::read("part.SLDPRT")?;
 let properties = sw_file_direct_acces::custom_properties(&data)?;
 let image = sw_file_direct_acces::png(&data)?;
+```
+
+## Arbre d'un assemblage
+
+`assembly` / `assembly_from_path` lisent le bloc
+`swXmlContents/COMPINSTANCETREE` d'un `.SLDASM` et reconstruisent l'arbre des
+composants, sous-ensembles imbriqués compris :
+
+```rust
+let assembly = sw_file_direct_acces::assembly_from_path("assembly.SLDASM")?;
+println!("configuration {:?}", assembly.configuration);
+for component in &assembly.components {
+    println!("{} -> {:?}", component.path, component.file_name());
+    for child in &component.children {
+        println!("  {}", child.path);
+    }
+}
+```
+
+Chaque `Component` expose son chemin d'instance complet
+(`sub-2@Root/bolt-1@Sub`), le nom de fichier de la pièce, le transform 4x4
+(`None` si absent ou invalide) et les drapeaux `suppressed` / `hidden`.
+`Assembly::flatten()` aplatit l'arbre et `Assembly::part_count()` compte les
+pièces. La configuration lue est celle enregistrée comme « most recent » ;
+`assembly_with_options` permet d'en choisir une autre et de borner la
+profondeur d'imbrication.
+
+Seul le bloc XML de l'instance tree est décompressé — aucune donnée de maillage
+n'est lue. Tout est fallible et borné : pas de panic, pas de récursion
+infinie (références cycliques incluses).
+
+Pour afficher l'arbre d'un fichier :
+
+```bash
+cargo run --example assembly_tree -- assembly.SLDASM
 ```
 
 ## Tests et mesure

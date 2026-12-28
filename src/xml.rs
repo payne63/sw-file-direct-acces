@@ -7,7 +7,7 @@ struct PropertyBuilder {
     value: Option<String>,
 }
 
-fn local_name(name: &[u8]) -> &[u8] {
+pub(crate) fn local_name(name: &[u8]) -> &[u8] {
     match name.iter().rposition(|byte| *byte == b':') {
         Some(position) => position
             .checked_add(1)
@@ -37,7 +37,7 @@ fn finish_property(builder: PropertyBuilder, properties: &mut CustomProperties) 
     }
 }
 
-fn xml_text(data: &[u8]) -> Result<&str> {
+pub(crate) fn xml_text(data: &[u8]) -> Result<&str> {
     let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
     let data = match memchr::memmem::find(data, b"<?xml") {
         Some(position) => data.get(position..).unwrap_or(data),
