@@ -1,1 +1,23 @@
 /target
+**/*.rs.bk
+
+# SolidWorks documents (binaries, never commit)
+*.SLDPRT
+*.SLDASM
+*.SLDDRW
+*.sldprt
+*.sldasm
+*.slddrw
+~$*
+
+# CAD exchange files
+*.step
+*.stp
+*.STEP
+*.STP
+
+# Extractions and reports
+*.pdf
+*.xlsx
+*.xls
+solidworks_extraction/
