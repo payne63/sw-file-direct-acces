@@ -50,6 +50,14 @@ pièces. La configuration lue est celle enregistrée comme « most recent » ;
 `assembly_with_options` permet d'en choisir une autre et de borner la
 profondeur d'imbrication.
 
+**Propriétés custom** : `Assembly::properties` contient celles du fichier
+`.SLDASM` lui-même. `Component::properties` contient celles de la pièce,
+chargées pendant le parcours depuis le fichier de la pièce lorsqu'il est
+résolu dans le répertoire de recherche (`AssemblyOptions::search_dir`, par
+défaut le dossier du fichier assemblage avec `assembly_from_path` /
+`assembly_from_path_with_options`). Chaque fichier n'est lu qu'une fois
+(cache) et les composants non résolus gardent une map vide.
+
 Seul le bloc XML de l'instance tree est décompressé — aucune donnée de maillage
 n'est lue. Tout est fallible et borné : pas de panic, pas de récursion
 infinie (références cycliques incluses).

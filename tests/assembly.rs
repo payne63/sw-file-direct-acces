@@ -66,6 +66,34 @@ fn fixture() -> Vec<u8> {
     container(&[block("swXmlContents/COMPINSTANCETREE", INSTANCE_TREE.as_bytes())])
 }
 
+const PART_PROPERTIES_XML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<Properties><propertySection>
+  <property name="Matiere"><vt:lpstr>Acier</vt:lpstr></property>
+  <property name="Peso"><vt:lpstr>1.5</vt:lpstr></property>
+</propertySection></Properties>"#;
+
+const ASSEMBLY_PROPERTIES_XML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<Properties><propertySection>
+  <property name="Titre"><vt:lpstr>Mon assemblage</vt:lpstr></property>
+</propertySection></Properties>"#;
+
+fn part_file() -> Vec<u8> {
+    container(&[block(
+        "docProps/Config-0-Properties.xml",
+        PART_PROPERTIES_XML.as_bytes(),
+    )])
+}
+
+fn assembly_file() -> Vec<u8> {
+    container(&[
+        block("swXmlContents/COMPINSTANCETREE", INSTANCE_TREE.as_bytes()),
+        block(
+            "docProps/Config-0-Properties.xml",
+            ASSEMBLY_PROPERTIES_XML.as_bytes(),
+        ),
+    ])
+}
+
 #[test]
 fn tree_rebuilt_with_nested_subassembly() {
     let assembly = assembly(&fixture()).unwrap();
@@ -177,9 +205,56 @@ fn cyclic_references_are_not_expanded() {
     assert!(b.children[0].children.is_empty());
 }
 
-/// Real file check, skipped when the sample is not checked out next to the
-/// other Rust projects.
 #[test]
+fn properties_loaded_from_assembly_and_part_files() {
+    let directory = std::env::temp_dir().join(format!(
+        "sw-file-direct-acces-test-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("plate.SLDPRT"), part_file()).unwrap();
+    std::fs::write(directory.join("bolt.SLDPRT"), part_file()).unwrap();
+    let assembly_path = directory.join("root.SLDASM");
+    std::fs::write(&assembly_path, assembly_file()).unwrap();
+
+    let assembly = assembly_from_path(&assembly_path).unwrap();
+    // Assembly-level properties come from the assembly file itself.
+    assert_eq!(
+        assembly.properties["Titre"].as_deref(),
+        Some("Mon assemblage")
+    );
+    // Component properties are resolved next to the assembly file.
+    let plate = &assembly.components[0];
+    assert_eq!(plate.properties["Matiere"].as_deref(), Some("Acier"));
+    assert_eq!(plate.properties["Peso"].as_deref(), Some("1.5"));
+    // The suppressed instance of the same part shares the cached properties.
+    let old = &assembly.components[2];
+    assert_eq!(old.properties["Matiere"].as_deref(), Some("Acier"));
+    // Nested part properties are loaded too.
+    let bolt = &assembly.components[1].children[0];
+    assert_eq!(bolt.properties["Matiere"].as_deref(), Some("Acier"));
+    // Unresolvable references keep empty properties.
+    assert!(assembly.components[3].properties.is_empty());
+    // The subassembly file is absent: its own properties stay empty.
+    assert!(assembly.components[1].properties.is_empty());
+
+    std::fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn properties_not_loaded_without_search_directory() {
+    let assembly = assembly(&assembly_file()).unwrap();
+    // The assembly's own properties always come from its data.
+    assert_eq!(
+        assembly.properties["Titre"].as_deref(),
+        Some("Mon assemblage")
+    );
+    // Without a search directory, component files cannot be resolved.
+    assert!(assembly.components[0].properties.is_empty());
+}
+
+/// Real file check, skipped when the sample is not checked out next to the
+/// other Rust projects.#[test]
 fn real_assembly_file_if_present() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

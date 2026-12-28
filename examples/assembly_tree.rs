@@ -34,6 +34,12 @@ fn print_component(component: &Component, depth: usize) {
         placement,
         if component.is_assembly { " [assembly]" } else { "" }
     );
+    for (key, value) in &component.properties {
+        println!(
+            "{indent}  {key} = {}",
+            value.as_deref().unwrap_or("<empty>")
+        );
+    }
     for child in &component.children {
         print_component(child, depth + 1);
     }
@@ -85,6 +91,12 @@ fn main() -> ExitCode {
             );
             for component in &assembly.components {
                 print_component(component, 0);
+            }
+            if !assembly.properties.is_empty() {
+                println!("Assembly properties:");
+                for (key, value) in &assembly.properties {
+                    println!("  {key} = {}", value.as_deref().unwrap_or("<empty>"));
+                }
             }
             println!(
                 "{} top-level instances, {} parts in total",

@@ -14,7 +14,10 @@
 mod assembly;
 mod xml;
 
-pub use assembly::{assembly, assembly_from_path, assembly_with_options, Assembly, AssemblyOptions, Component};
+pub use assembly::{
+    assembly, assembly_from_path, assembly_from_path_with_options, assembly_with_options, Assembly,
+    AssemblyOptions, Component,
+};
 
 use flate2::{Decompress, FlushDecompress};
 use std::borrow::Cow;

@@ -67,7 +67,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("custom properties: {} entries", properties.len());
     println!("PNG: {} bytes", image.len());
 
-    let properties_time = measure(iterations, || custom_properties(&data))?;
+    let properties_time: BenchmarkResult = measure(iterations, || custom_properties(&data))?;
     let png_time = measure(iterations, || png(&data))?;
     println!(
         "custom_properties: avg {:.3} ms | {:.0} ops/s | total {:.3} ms",

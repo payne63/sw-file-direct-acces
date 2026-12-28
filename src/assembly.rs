@@ -12,15 +12,15 @@
 
 use crate::xml::{local_name, xml_text};
 use crate::{
-    component_instance_tree_name, find_block, inflate_block, Error, Result,
-    COMPONENT_INSTANCE_TREE_BLOCK,
+    component_instance_tree_name, custom_properties, find_block, inflate_block, CustomProperties,
+    Error, Result, COMPONENT_INSTANCE_TREE_BLOCK,
 };
 use quick_xml::events::attributes::{Attributes, Attribute};
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Default cap on subassembly nesting when rebuilding the tree.
 pub const DEFAULT_MAX_DEPTH: usize = 16;
@@ -43,6 +43,9 @@ pub struct Component {
     pub suppressed: bool,
     /// The component is hidden.
     pub hidden: bool,
+    /// Custom properties of the referenced document, loaded from its file
+    /// when resolved through the search directory. Empty otherwise.
+    pub properties: CustomProperties,
     /// The 4x4 placement, row-major as SolidWorks stores it, translation in
     /// metres. `None` when the stored transform is missing or invalid.
     pub transform: Option<[f64; 16]>,
@@ -54,9 +57,7 @@ impl Component {
     /// File name extracted from `file_path`
     /// (`C:\asm\plate.SLDPRT` becomes `plate.SLDPRT`).
     pub fn file_name(&self) -> Option<&str> {
-        let path = self.file_path.as_deref()?;
-        let name = path.rsplit(|c| c == '\\' || c == '/').next()?;
-        (!name.is_empty()).then_some(name)
+        self.file_path.as_deref().and_then(file_name_of)
     }
 
     /// This component and all its descendants, depth-first.
@@ -83,6 +84,9 @@ pub struct Assembly {
     pub configuration: String,
     /// All saved configuration names.
     pub configurations: Vec<String>,
+    /// Custom properties of the assembly file itself (best-effort, empty
+    /// when the block is missing or unreadable).
+    pub properties: CustomProperties,
     /// Top-level component instances.
     pub components: Vec<Component>,
 }
@@ -123,6 +127,10 @@ pub struct AssemblyOptions<'a> {
     /// Maximum subassembly nesting depth (default [`DEFAULT_MAX_DEPTH`]).
     /// `0` disables descending into subassemblies.
     pub max_depth: usize,
+    /// Directory used to resolve component files and load their custom
+    /// properties. Defaults to the assembly file's parent directory when
+    /// using [`assembly_from_path`].
+    pub search_dir: Option<PathBuf>,
 }
 
 impl Default for AssemblyOptions<'_> {
@@ -130,6 +138,7 @@ impl Default for AssemblyOptions<'_> {
         Self {
             configuration: None,
             max_depth: DEFAULT_MAX_DEPTH,
+            search_dir: None,
         }
     }
 }
@@ -385,16 +394,55 @@ fn configuration_name(index: usize, record: &ConfigurationRecord) -> String {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// File name extracted from a stored document path, accepting both
+/// separators.
+fn file_name_of(path: &str) -> Option<&str> {
+    let name = path.rsplit(|c| c == '\\' || c == '/').next()?;
+    (!name.is_empty()).then_some(name)
+}
+
+/// State threaded through the tree walk: the parsed instance tree, the
+/// directory used to resolve component files, and a per-file cache so
+/// repeated components are only read once.
+struct WalkContext<'a> {
+    tree: &'a InstanceTree,
+    search_dir: Option<&'a Path>,
+    properties_cache: HashMap<String, CustomProperties>,
+}
+
+impl WalkContext<'_> {
+    /// Best-effort custom properties of one component document. Components
+    /// whose file cannot be resolved keep an empty map.
+    fn load_properties(&mut self, file_path: Option<&str>) -> CustomProperties {
+        let (Some(directory), Some(name)) = (
+            self.search_dir,
+            file_path.and_then(file_name_of),
+        ) else {
+            return CustomProperties::new();
+        };
+        if let Some(properties) = self.properties_cache.get(name) {
+            return properties.clone();
+        }
+        let properties = fs::read(directory.join(name))
+            .ok()
+            .and_then(|data| custom_properties(&data).ok())
+            .unwrap_or_default();
+        self.properties_cache
+            .insert(name.to_string(), properties.clone());
+        properties
+    }
+}
+
 fn walk(
     model: &ModelRecord,
     path: &str,
     depth: usize,
     max_depth: usize,
     ancestors: &mut Vec<String>,
-    tree: &InstanceTree,
+    context: &mut WalkContext<'_>,
     out: &mut Vec<Component>,
 ) {
+    let tree = context.tree;
     for reference in &model.references {
         let step = format!(
             "{}-{}@{}",
@@ -417,6 +465,7 @@ fn walk(
             }
             None => (String::new(), None, false),
         };
+        let properties = context.load_properties(file_path.as_deref());
         let mut component = Component {
             name: reference.name.clone(),
             path: full.clone(),
@@ -425,6 +474,7 @@ fn walk(
             is_assembly,
             suppressed: reference.suppressed,
             hidden: reference.hidden,
+            properties,
             transform: reference.transform.as_deref().and_then(parse_transform),
             children: Vec::new(),
         };
@@ -440,7 +490,7 @@ fn walk(
                         depth + 1,
                         max_depth,
                         ancestors,
-                        tree,
+                        context,
                         &mut component.children,
                     );
                     ancestors.pop();
@@ -451,7 +501,11 @@ fn walk(
     }
 }
 
-fn build_assembly(tree: InstanceTree, options: &AssemblyOptions<'_>) -> Result<Assembly> {
+fn build_assembly(
+    data: &[u8],
+    tree: InstanceTree,
+    options: &AssemblyOptions<'_>,
+) -> Result<Assembly> {
     if tree.configurations.is_empty() {
         return Err(Error::Assembly(
             "the assembly has no saved configuration".to_string(),
@@ -501,6 +555,11 @@ fn build_assembly(tree: InstanceTree, options: &AssemblyOptions<'_>) -> Result<A
         }
     }
 
+    let mut context = WalkContext {
+        tree: &tree,
+        search_dir: options.search_dir.as_deref(),
+        properties_cache: HashMap::new(),
+    };
     let mut ancestors = vec![root_model.id.clone()];
     let mut components = Vec::new();
     walk(
@@ -509,7 +568,7 @@ fn build_assembly(tree: InstanceTree, options: &AssemblyOptions<'_>) -> Result<A
         0,
         options.max_depth,
         &mut ancestors,
-        &tree,
+        &mut context,
         &mut components,
     );
 
@@ -517,6 +576,7 @@ fn build_assembly(tree: InstanceTree, options: &AssemblyOptions<'_>) -> Result<A
         name: root_model.name.clone(),
         configuration: configuration_name(chosen_index, configuration),
         configurations,
+        properties: custom_properties(data).unwrap_or_default(),
         components,
     })
 }
@@ -537,13 +597,30 @@ pub fn assembly_with_options(data: &[u8], options: AssemblyOptions<'_>) -> Resul
         .ok_or(Error::NotFound(COMPONENT_INSTANCE_TREE_BLOCK))?;
     let xml = inflate_block(block)?;
     let tree = parse_instance_tree(&xml)?;
-    build_assembly(tree, &options)
+    build_assembly(data, tree, &options)
 }
 
 /// Read a file and rebuild its assembly component tree.
+///
+/// Component custom properties are loaded from the assembly file's parent
+/// directory when the referenced documents sit next to it.
 pub fn assembly_from_path<P: AsRef<Path>>(path: P) -> Result<Assembly> {
+    assembly_from_path_with_options(path, AssemblyOptions::default())
+}
+
+/// Read a file and rebuild its assembly component tree with explicit
+/// options. When `options.search_dir` is `None`, the assembly file's parent
+/// directory is used to resolve component files and load their properties.
+pub fn assembly_from_path_with_options<P: AsRef<Path>>(
+    path: P,
+    mut options: AssemblyOptions<'_>,
+) -> Result<Assembly> {
+    let path = path.as_ref();
+    if options.search_dir.is_none() {
+        options.search_dir = path.parent().map(Path::to_path_buf);
+    }
     let data = fs::read(path)?;
-    assembly(&data)
+    assembly_with_options(&data, options)
 }
 
 #[cfg(test)]
