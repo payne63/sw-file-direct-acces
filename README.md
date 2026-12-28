@@ -7,9 +7,7 @@ SolidWorks `.SLDPRT` et `.SLDASM` modernes :
   du rapport JSON, sous la forme `BTreeMap<String, Option<String>>` ;
 - `png(&[u8])` : le PNG intégré, avec `Cow<[u8]>` pour ne pas copier une image
   déjà stockée sans compression ;
-- `custom_properties_from_path` et `png_from_path` : variantes pratiques ;
-- `benchmark_custom_properties` et `benchmark_png` : mesure avec `Instant`, hors
-  lecture disque.
+- `custom_properties_from_path` et `png_from_path` : variantes pratiques.
 
 ## Performance
 
@@ -62,13 +60,13 @@ Pour afficher l'arbre d'un fichier :
 cargo run --example assembly_tree -- assembly.SLDASM
 ```
 
-## Tests et mesure
+## Tests et benchmark
 
 Depuis la racine du projet :
 
 ```bash
 cargo test --manifest-path sw-file-direct-acces/Cargo.toml
-cargo run --manifest-path sw-file-direct-acces/Cargo.toml --example benchmark -- \
+cargo run --manifest-path sw-file-direct-acces/Cargo.toml --example bench -- \
   sxcadmodel-Avitech-00000772.SLDPRT 1000
 ```
 

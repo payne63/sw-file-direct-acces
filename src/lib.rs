@@ -12,11 +12,9 @@
 //! `swXmlContents/COMPINSTANCETREE` block, nested subassemblies included.
 
 mod assembly;
-mod benchmark;
 mod xml;
 
 pub use assembly::{assembly, assembly_from_path, assembly_with_options, Assembly, AssemblyOptions, Component};
-pub use benchmark::{benchmark_custom_properties, benchmark_png, BenchmarkResult};
 
 use flate2::{Decompress, FlushDecompress};
 use std::borrow::Cow;
@@ -54,7 +52,6 @@ pub enum Error {
     InvalidData(String),
     Decompression(String),
     Xml(String),
-    InvalidIterations,
     /// An assembly could not be rebuilt from its instance tree.
     Assembly(String),
 }
@@ -67,7 +64,6 @@ impl fmt::Display for Error {
             Self::InvalidData(message) => write!(f, "invalid SLDPRT data: {message}"),
             Self::Decompression(message) => write!(f, "DEFLATE error: {message}"),
             Self::Xml(message) => write!(f, "XML error: {message}"),
-            Self::InvalidIterations => write!(f, "benchmark iterations must be greater than zero"),
             Self::Assembly(message) => write!(f, "assembly error: {message}"),
         }
     }

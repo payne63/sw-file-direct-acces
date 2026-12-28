@@ -1,6 +1,6 @@
 use flate2::write::DeflateEncoder;
 use flate2::Compression;
-use sw_file_direct_acces::{custom_properties, png, Error};
+use sw_file_direct_acces::{custom_properties, png};
 use std::borrow::Cow;
 use std::io::Write;
 
@@ -86,10 +86,4 @@ fn png_can_be_inflated() {
     let extracted = png(&data).unwrap();
     assert!(matches!(extracted, Cow::Owned(_)));
     assert_eq!(extracted.as_ref(), image);
-}
-
-#[test]
-fn zero_benchmark_iterations_are_rejected() {
-    let error = sw_file_direct_acces::benchmark_png(&[], 0).unwrap_err();
-    assert!(matches!(error, Error::InvalidIterations));
 }

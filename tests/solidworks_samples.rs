@@ -1,5 +1,5 @@
 use serde_json::Value;
-use sw_file_direct_acces::{benchmark_custom_properties, benchmark_png, custom_properties, png};
+use sw_file_direct_acces::{custom_properties, png};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -61,23 +61,4 @@ fn png_matches_embedded_preview() {
             assert_eq!(actual.as_ref(), fs::read(expected_path).unwrap().as_slice());
         }
     }
-}
-
-#[test]
-fn benchmark_functions_estimate_processing_time() {
-    let Some(path) = sample("xcadmodel-Avitech-00000792.SLDPRT") else {
-        eprintln!("sample part not present; skipping");
-        return;
-    };
-    let data = fs::read(path).unwrap();
-    let properties = benchmark_custom_properties(&data, 5).unwrap();
-    let image = benchmark_png(&data, 5).unwrap();
-    assert_eq!(properties.iterations, 5);
-    assert_eq!(image.iterations, 5);
-    assert!(properties.operations_per_second >= 0.0);
-    assert!(image.operations_per_second >= 0.0);
-    println!(
-        "custom_properties avg: {:?}; png avg: {:?}",
-        properties.average, image.average
-    );
 }
