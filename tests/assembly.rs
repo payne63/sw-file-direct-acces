@@ -84,6 +84,20 @@ fn part_file() -> Vec<u8> {
     )])
 }
 
+const SUBASSEMBLY_PROPERTIES_XML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<Properties><propertySection>
+  <property name="Nature"><vt:lpstr>Sous-ensemble</vt:lpstr></property>
+</propertySection></Properties>"#;
+
+/// A subassembly document carries custom properties exactly like a part:
+/// only its own docProps block is needed here.
+fn subassembly_file() -> Vec<u8> {
+    container(&[block(
+        "docProps/Config-0-Properties.xml",
+        SUBASSEMBLY_PROPERTIES_XML.as_bytes(),
+    )])
+}
+
 fn assembly_file() -> Vec<u8> {
     container(&[
         block("swXmlContents/COMPINSTANCETREE", INSTANCE_TREE.as_bytes()),
@@ -214,6 +228,7 @@ fn properties_loaded_from_assembly_and_part_files() {
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("plate.SLDPRT"), part_file()).unwrap();
     std::fs::write(directory.join("bolt.SLDPRT"), part_file()).unwrap();
+    std::fs::write(directory.join("sub.SLDASM"), subassembly_file()).unwrap();
     let assembly_path = directory.join("root.SLDASM");
     std::fs::write(&assembly_path, assembly_file()).unwrap();
 
@@ -235,8 +250,13 @@ fn properties_loaded_from_assembly_and_part_files() {
     assert_eq!(bolt.properties["Matiere"].as_deref(), Some("Acier"));
     // Unresolvable references keep empty properties.
     assert!(assembly.components[3].properties.is_empty());
-    // The subassembly file is absent: its own properties stay empty.
-    assert!(assembly.components[1].properties.is_empty());
+    // Subassemblies get exactly the same treatment as parts: the properties
+    // of their own document are loaded while walking the tree.
+    let sub = &assembly.components[1];
+    assert_eq!(
+        sub.properties["Nature"].as_deref(),
+        Some("Sous-ensemble")
+    );
 
     std::fs::remove_dir_all(&directory).ok();
 }

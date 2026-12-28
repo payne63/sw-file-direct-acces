@@ -51,8 +51,9 @@ pièces. La configuration lue est celle enregistrée comme « most recent » ;
 profondeur d'imbrication.
 
 **Propriétés custom** : `Assembly::properties` contient celles du fichier
-`.SLDASM` lui-même. `Component::properties` contient celles de la pièce,
-chargées pendant le parcours depuis le fichier de la pièce lorsqu'il est
+`.SLDASM` lui-même. `Component::properties` contient celles du document
+référencé — pièce **ou** sous-ensemble, sans distinction de traitement —
+chargées pendant le parcours depuis le fichier du composant lorsqu'il est
 résolu dans le répertoire de recherche (`AssemblyOptions::search_dir`, par
 défaut le dossier du fichier assemblage avec `assembly_from_path` /
 `assembly_from_path_with_options`). Chaque fichier n'est lu qu'une fois

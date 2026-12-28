@@ -43,8 +43,9 @@ pub struct Component {
     pub suppressed: bool,
     /// The component is hidden.
     pub hidden: bool,
-    /// Custom properties of the referenced document, loaded from its file
-    /// when resolved through the search directory. Empty otherwise.
+    /// Custom properties of the referenced document — part or subassembly,
+    /// with no distinction of treatment — loaded from its file when
+    /// resolved through the search directory. Empty otherwise.
     pub properties: CustomProperties,
     /// The 4x4 placement, row-major as SolidWorks stores it, translation in
     /// metres. `None` when the stored transform is missing or invalid.
